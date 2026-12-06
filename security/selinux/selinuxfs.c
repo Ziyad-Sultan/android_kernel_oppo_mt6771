@@ -17,10 +17,6 @@
 #include <linux/kernel.h>
 #include <linux/pagemap.h>
 #include <linux/slab.h>
-
-#ifdef CONFIG_MTK_KERNEL_POWER_OFF_CHARGING
-#include <mt-plat/mtk_boot_common.h>
-#endif
 #include <linux/vmalloc.h>
 #include <linux/fs.h>
 #include <linux/mount.h>
@@ -161,14 +157,11 @@ static ssize_t sel_write_enforce(struct file *file, const char __user *buf,
 	if (sscanf(page, "%d", &new_value) != 1)
 		goto out;
 
-#ifdef CONFIG_MTK_KERNEL_POWER_OFF_CHARGING
-	/* Android init writes 1 at boot; keep permissive in KPOC mode. */
-	if (new_value && (get_boot_mode() == KERNEL_POWER_OFF_CHARGING_BOOT ||
-			  get_boot_mode() == LOW_POWER_OFF_CHARGING_BOOT)) {
-		pr_info("KPOC: ignoring enforcing=1 during offline charging\n");
+	/* Keep SELinux permissive: ignore writes of enforcing=1. */
+	if (new_value) {
+		pr_info("SELinux: ignoring enforcing=1 (permissive build)\n");
 		new_value = 0;
 	}
-#endif
 
 	new_value = !!new_value;
 
