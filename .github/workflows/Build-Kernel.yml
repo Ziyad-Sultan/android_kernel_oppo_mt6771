@@ -1,0 +1,77 @@
+name: Build Oppo F11 kernel (MT6771)
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Branch/tag to build (use hotspot-newsta-compat for the hotspot fix)'
+        required: true
+        default: 'main'
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 360
+
+    steps:
+      - name: Checkout kernel
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.ref }}
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq bc bison flex libelf-dev libssl-dev \
+            libncurses-dev zip curl build-essential
+
+      # ---- Toolchains (not included in the kernel repo) ----
+      - name: Get clang r383902
+        run: |
+          mkdir -p toolchain/clang/host/linux-x86
+          git clone --depth=1 -b 10 \
+            https://github.com/AOSP-10/prebuilts_clang_host_linux-x86_clang-r383902 \
+            toolchain/clang/host/linux-x86/clang-r383902
+
+      - name: Get aarch64 GCC 4.9
+        run: |
+          mkdir -p toolchain/gcc/linux-x86/aarch64
+          git clone --depth=1 -b lineage-19.1 \
+            https://github.com/LineageOS/android_prebuilts_gcc_linux-x86_aarch64_aarch64-linux-android-4.9 \
+            toolchain/gcc/linux-x86/aarch64/aarch64-linux-android-4.9
+
+      - name: Get arm32 GCC 4.9
+        run: |
+          mkdir -p toolchain/gcc/linux-x86/arm
+          git clone --depth=1 -b lineage-19.1 \
+            https://github.com/LineageOS/android_prebuilts_gcc_linux-x86_arm_arm-linux-androideabi-4.9 \
+            toolchain/gcc/linux-x86/arm/arm-linux-androideabi-4.9
+
+      # ---- Vendor kernel modules (separate Oppo repo) ----
+      - name: Get vendor mediatek kernel modules
+        run: |
+          git clone --depth=1 -b oppo/mt6771_r_11 \
+            https://github.com/oppo-source/android_kernel_modules_oppo_mt6771 \
+            ../oppo-modules
+
+      - name: Make gcc binaries available
+        run: |
+          echo "$GITHUB_WORKSPACE/toolchain/gcc/linux-x86/aarch64/aarch64-linux-android-4.9/bin" >> $GITHUB_PATH
+          echo "$GITHUB_WORKSPACE/toolchain/gcc/linux-x86/arm/arm-linux-androideabi-4.9/bin" >> $GITHUB_PATH
+
+      - name: Build kernel and modules
+        env:
+          KERNEL_ROOT: ${{ github.workspace }}
+          VENDOR_MODULES: ${{ github.workspace }}/../oppo-modules/source/vendor/mediatek/kernel_modules
+          MODULES_COLLECTION: ${{ github.workspace }}/modules_collection
+        run: ./build_kernel.sh
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: f11-kernel-${{ github.event.inputs.ref }}
+          path: |
+            arch/arm64/boot/Image.gz-dtb
+            out/arch/arm64/boot/Image.gz-dtb
+            modules_collection/
+          if-no-files-found: error
